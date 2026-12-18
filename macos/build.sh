@@ -42,6 +42,13 @@ sed -e "s|__BUNDLE_ID__|$BUNDLE_ID|" -e "s|__VERSION__|$VERSION|" -e "s|__BUILD_
     -e "s|__DEV_REPO__|$DEV_REPO|" "$HERE/Support/Info.plist" > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
+# Packages for the AI's tool venv, from pyproject's [tools] extra (single source of truth).
+uv run --no-project --python 3.12 python - "$REPO/pyproject.toml" > "$APP/Contents/Resources/tools-requirements.txt" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    print("\n".join(tomllib.load(f)["project"]["optional-dependencies"]["tools"]))
+PY
+
 if [[ -f "$HERE/Support/AppIcon.icns" ]]; then
   cp "$HERE/Support/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi

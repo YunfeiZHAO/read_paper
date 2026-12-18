@@ -66,6 +66,7 @@ enum MainMenu {
         help.addItem(item("Show Server Log", #selector(AppDelegate.showServerLog(_:)), "", target))
         help.addItem(.separator())
         help.addItem(item("Restart Server", #selector(AppDelegate.restartServer(_:)), "", target))
+        help.addItem(item("Reinstall Python Tools", #selector(AppDelegate.reinstallTools(_:)), "", target))
         NSApp.helpMenu = help
 
         return main

@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let bridge = NativeBridge()
     private lazy var webViewController = WebViewController(bridge: bridge)
     private lazy var importer = PDFImporter(server: server, webViewController: webViewController)
+    private let toolsSetup = ToolsSetup()
     private var window: NSWindow!
     /// Files opened via Finder / Dock before the server was ready.
     private var pendingOpens: [URL] = []
@@ -17,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         server.onReady = { [weak self] port in self?.serverReady(port: port) }
         server.onFailure = { [weak self] message in self?.serverFailed(message) }
+        toolsSetup.searchPath = { [weak self] in self?.server.serverPath ?? ShellEnvironment.resolvedPath() }
+        toolsSetup.presentingWindow = { [weak self] in self?.window }
         webViewController.showStatus(title: "Starting Read Paper…")
         server.start()
     }
@@ -65,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var components = URLComponents(url: origin.appendingPathComponent("desktop/bootstrap"), resolvingAgainstBaseURL: false)!
         components.queryItems = [URLQueryItem(name: "token", value: server.token)]
         webViewController.load(components.url!)
+        toolsSetup.ensureInstalled()  // no-op when the venv is current
         if !pendingOpens.isEmpty {
             let urls = pendingOpens
             pendingOpens.removeAll()
@@ -122,6 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             NSWorkspace.shared.activateFileViewerSelecting([AppPaths.logsDirectory])
         }
+    }
+
+    @objc func reinstallTools(_ sender: Any?) {
+        toolsSetup.ensureInstalled(force: true)
     }
 
     @objc func showMainWindow(_ sender: Any?) {
