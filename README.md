@@ -233,25 +233,54 @@ Pick the backend in the top bar before asking. Both always run with web search a
 
 ## Run as a desktop app
 
-For end users who shouldn't touch a terminal, the app can run inside a native window
-(via [pywebview](https://pywebview.flowrl.com/)) and be frozen into a standalone
-`.app` / `.exe` / Linux binary with [PyInstaller](https://pyinstaller.org/). The packaged app
-targets the **Claude backend only** and stores its data in a per-OS application-data directory
-(macOS `~/Library/Application Support/ReadPaper`, Windows `%APPDATA%\ReadPaper`, Linux
-`~/.local/share/ReadPaper`) — not inside the app bundle. Users configure their own key and model
-in each workspace's **Model & API settings** block (above), so no key is baked into the build.
+### macOS: native app
+
+`macos/` is a native Swift/AppKit app that runs the server as a child process and shows it in a
+`WKWebView`. It supports native menus and copy/paste, save panels for downloads, notifications,
+File ▸ Open PDF… and dropping PDFs on the Dock icon. Requires macOS 14+ on Apple Silicon. It
+offers the **Claude API** backend (key and model from each workspace's **Model & API settings**)
+and **Local Claude Code**, which runs your installed `claude` CLI directly, without the
+`bridge/` helper. On first launch it creates a Python venv with the PDF libraries for the
+AI's shell tools; the first launch needs internet access for that.
+
+```bash
+# Development: the app runs the server from this repo (edit Python/JS, then ⌘R or
+# Help ▸ Restart Server). Separate bundle id and data folder from the real app.
+./macos/build.sh && open "macos/build/ReadPaper Dev.app"
+
+# Distribution: frozen server inside the bundle, signed + notarized dmg → dist/ReadPaper-<version>.dmg
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=readpaper-notary \
+  ./packaging/build_macos.sh
+```
+
+The header of `packaging/build_macos.sh` lists the one-time certificate and `notarytool` setup.
+Without `SIGN_IDENTITY` the script still builds an ad-hoc-signed dmg, which works on your own Mac.
+
+| What | Where |
+| --- | --- |
+| Data (DB, PDFs, notes, AI workspace, tool venv) | `~/Library/Application Support/ReadPaper` (Help ▸ Show Data Folder) |
+| Server log | `~/Library/Logs/ReadPaper/server.log` (Help ▸ Show Server Log) |
+| Use a different data folder | `defaults write com.readpaper.app dataDirectory ~/path` |
+
+To move existing data from a web install, quit the app and copy the contents of `instance/` into
+the data folder. The server only listens on `127.0.0.1` and requires a random per-launch
+token, so other programs and web pages can't use it. See
+[docs/macos-app-plan.md](docs/macos-app-plan.md) for how the pieces fit together.
+
+### Linux / Windows: pywebview
+
+On Linux and Windows the app can run inside a [pywebview](https://pywebview.flowrl.com/) window
+and be frozen with [PyInstaller](https://pyinstaller.org/). This build targets the **Claude backend
+only** and stores data in `%APPDATA%\ReadPaper` (Windows) or `~/.local/share/ReadPaper` (Linux).
 
 ```bash
 uv sync --extra desktop        # install pywebview + pyinstaller
 uv run python desktop.py       # dev: launch the window against a local server
-
-# Build a standalone app (run on the OS you're targeting — PyInstaller does NOT cross-compile):
-./packaging/build_macos.sh     # → dist/ReadPaper.app
 ./packaging/build_linux.sh     # → dist/ReadPaper/ReadPaper
 ./packaging/build_windows.ps1  # → dist\ReadPaper\ReadPaper.exe
 ```
 
-Each platform's binary must be built on that platform (use a CI matrix to produce all three).
+PyInstaller doesn't cross-compile, so build each platform on that platform.
 
 > **⚠️ Security.** The Claude backend's `bash` tool runs commands on the user's machine, and the
 > Codex backend uses `--dangerously-bypass-approvals-and-sandbox`. Distributing this app gives

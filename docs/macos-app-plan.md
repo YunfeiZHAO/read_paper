@@ -1,5 +1,9 @@
 # Native macOS app — plan
 
+**Status:** phases 0–4 and the icon are done (branch `adapt-macos`). Still open: running a
+real Developer ID signing + notarization (needs the certificate on this Mac), Keychain storage
+for API keys, and Sparkle updates.
+
 Goal: ship Read Paper as a signed, notarized `ReadPaper.app` (Swift/SwiftUI shell around the
 existing FastAPI server) that I and a few trusted people can run locally. The web/Docker
 deployment keeps working unchanged: every desktop behavior is behind `READPAPER_DESKTOP=1`.
@@ -85,6 +89,7 @@ Protocol:
   (`allow-unsigned-executable-memory`, `disable-library-validation`) using the Developer ID
   Application cert → `notarytool submit --wait` → `stapler staple` → `.dmg`.
 
-### Phase 5 — Polish (optional)
-- App icon, API key in Keychain, Sparkle updates, log viewer.
-- Remove `desktop.py` / pywebview `desktop` extra / `packaging/readpaper.spec`.
+### Phase 5 — Polish
+- ✅ App icon (`macos/scripts/make_icon.swift` → `macos/Support/AppIcon.icns`).
+- Optional, not done: API key in Keychain, Sparkle updates.
+- `desktop.py` / pywebview / `packaging/readpaper.spec` are kept: Linux and Windows builds still use them.
