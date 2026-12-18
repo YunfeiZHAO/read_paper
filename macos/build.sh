@@ -61,5 +61,35 @@ if [[ "$MODE" == "dev" ]]; then
   exit 0
 fi
 
-echo "release bundling is not implemented yet" >&2
-exit 1
+# ── Release: embed the frozen server and uv, then sign everything inside-out ─────────────
+PYI="$HERE/build/pyinstaller"
+echo "==> Freezing the server with PyInstaller"
+(cd "$REPO" && uv run --with "pyinstaller>=6" pyinstaller --noconfirm --clean \
+    --distpath "$PYI/dist" --workpath "$PYI/work" packaging/server.spec)
+cp -R "$PYI/dist/readpaper-server" "$APP/Contents/Resources/server"
+
+# uv creates the AI tool venv on first launch (see ToolsSetup.swift) and is on the tools' PATH.
+UV_BIN="${UV_BIN:-$(command -v uv)}"
+mkdir -p "$APP/Contents/Resources/bin"
+cp "$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$UV_BIN")" "$APP/Contents/Resources/bin/uv"
+lipo -archs "$APP/Contents/Resources/bin/uv" | grep -q arm64 || { echo "uv is not arm64" >&2; exit 1; }
+
+# SIGN_IDENTITY: "Developer ID Application: Name (TEAMID)" for distribution, "-" (ad-hoc) otherwise.
+IDENTITY="${SIGN_IDENTITY:--}"
+SIGN_FLAGS=(--force --options runtime)
+[[ "$IDENTITY" != "-" ]] && SIGN_FLAGS+=(--timestamp)
+sign() { codesign "${SIGN_FLAGS[@]}" --sign "$IDENTITY" "$@"; }
+
+echo "==> Signing with identity: $IDENTITY"
+# 1. Every nested Mach-O (Python extension modules, dylibs) — deepest first.
+while IFS= read -r -d '' f; do
+  if file -b "$f" | grep -q "Mach-O"; then sign "$f"; fi
+done < <(find "$APP/Contents/Resources/server/_internal" -type f -print0 | sort -rz)
+# 2. Executables that need the hardened-runtime exceptions for an embedded interpreter.
+sign --entitlements "$HERE/Support/Server.entitlements" "$APP/Contents/Resources/server/readpaper-server"
+sign "$APP/Contents/Resources/bin/uv"
+# 3. The app itself (seals Resources/, including the code signed above).
+sign --entitlements "$HERE/Support/ReadPaper.entitlements" "$APP"
+
+codesign --verify --deep --strict "$APP"
+echo "==> $APP ($(du -sh "$APP" | cut -f1))"

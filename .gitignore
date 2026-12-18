@@ -13,3 +13,7 @@ cli/atr/__pycache__/
 cli/*.egg-info/
 cli/build/
 cli/dist/
+
+# Packaging outputs (PyInstaller, macOS dmg)
+/build/
+/dist/
