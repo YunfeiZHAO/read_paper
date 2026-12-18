@@ -57,11 +57,14 @@ Protocol:
   bridge health check.
 - `READPAPER_TOOLS_VENV` config used by both Claude runners.
 
-### Phase 1 — Swift shell MVP (`macos/`, XcodeGen `project.yml`)
+### Phase 1 — Swift shell MVP (`macos/`, SwiftPM package + `macos/build.sh` bundler)
 - SwiftUI app + `WKWebView` (`NSViewRepresentable`), persistent `WKWebsiteDataStore.default()`.
 - `ServerController`: dev = `uv run python server_main.py` in the repo; release = bundled binary.
   Parses `READPAPER_READY`, logs to `~/Library/Logs/ReadPaper/`, terminates child on quit.
 - Stable port in `UserDefaults`; login-shell PATH resolution (`zsh -lic 'echo $PATH'`).
+- Dev builds (`./build.sh`) are `ReadPaper Dev.app` with bundle id `<id>.dev` and their own data
+  folder (`Application Support/ReadPaper Dev`), so testing from source never touches real data.
+- SwiftPM instead of an Xcode project: no extra tooling, diffable, still opens in Xcode.
 
 ### Phase 2 — Web-platform parity
 - `WKDownloadDelegate` + save panel (exports, file downloads).

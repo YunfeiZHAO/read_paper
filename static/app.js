@@ -933,6 +933,13 @@ async function fetchUploadedDocuments() {
   state.uploadedDocuments = data.documents;
 }
 
+// Native macOS app: the shell imports PDFs itself (File ▸ Open PDF…, Dock drops) into the same
+// Uploaded inbox, then calls this so the page shows them without a reload.
+window.readpaperAfterNativeUpload = async () => {
+  await fetchUploadedDocuments();
+  renderUploaded();
+};
+
 function renderUploaded() {
   els.uploadedCount.textContent = String(state.uploadedDocuments.length);
   els.uploadedGrid.replaceChildren(...state.uploadedDocuments.map(buildDocCard));
