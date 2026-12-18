@@ -82,7 +82,9 @@ from .events import (
 )
 from .export import export_subtree_markdown
 from .prompts import build_prompt_for_node
+from . import config
 from .runners import start_worker
+from .runners.claude_code_stream import claude_version, find_claude
 from .transfer import ImportError_, export_workspace, import_workspace
 from .uploads import secure_filename, store_upload
 from .utils import compact_title, now_iso, rows_to_dicts
@@ -129,7 +131,22 @@ def _require_auth(request: Request) -> None:
 @router.get("/api/auth/status", tags=["Authentication"])
 def api_auth_status() -> Dict[str, Any]:
     """Return authentication status."""
-    return {"auth_enabled": AUTH_ENABLED}
+    # `desktop` tells the frontend it runs inside the native app: the "local" backend is then
+    # answered server-side (no localhost bridge) and native window hooks may be available.
+    return {"auth_enabled": AUTH_ENABLED, "desktop": config.DESKTOP_MODE}
+
+
+@router.get("/api/local-claude/status", tags=["Application"])
+def api_local_claude_status(request: Request) -> Dict[str, Any]:
+    """Desktop mode: whether the server can find the user's `claude` CLI (replaces the bridge
+    health check, which only applies to the browser-driven web deployment)."""
+    _require_auth(request)
+    claude_bin = find_claude()
+    return {
+        "ok": claude_bin is not None,
+        "project": "readpaper",
+        "claude": claude_version(claude_bin) if claude_bin else None,
+    }
 
 
 @router.post("/api/auth/login", tags=["Authentication"])
@@ -296,7 +313,13 @@ async def api_ask(request: Request) -> JSONResponse:
 
     if source_highlight_id:
         link_highlight_to_node(source_highlight_id, node["id"])
-    if backend == "local":
+    if backend == "local" and config.DESKTOP_MODE:
+        # Native app: the server runs on the user's machine, so it runs their `claude` itself.
+        local_model = str(payload.get("model") or "").strip()
+        if local_model:
+            update_node(node["id"], model=local_model)
+            node["model"] = local_model
+    elif backend == "local":
         # Browser-driven: the user's local Claude Code answers this via the localhost bridge, so
         # no server-side worker runs. Hand back the fully built prompt (the browser can't walk the
         # ancestor tree itself) and let the browser POST results to /api/nodes/{id}/bridge-events.

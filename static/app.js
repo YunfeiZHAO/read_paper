@@ -81,6 +81,8 @@ const state = {
   customModels: JSON.parse(localStorage.getItem("customModels") || "[]"),
   // Local Claude Code bridge: null = unknown/not yet checked, true/false = last health result.
   bridgeConnected: null,
+  // True inside the native macOS app (set from /api/auth/status before setupApp runs).
+  desktopMode: false,
   layout: new Map(),
   nodeById: new Map(),
   childrenByParent: new Map(),
@@ -3757,7 +3759,9 @@ function renderBridgeStatus() {
 
 async function checkBridgeHealth() {
   try {
-    const res = await fetch(`${BRIDGE_URL}/health`, { method: "GET" });
+    // Desktop app: the server itself runs `claude`, so ask it instead of the localhost bridge.
+    const url = state.desktopMode ? "/api/local-claude/status" : `${BRIDGE_URL}/health`;
+    const res = await fetch(url, { method: "GET" });
     const data = await res.json();
     state.bridgeConnected = !!data.ok && data.project === "readpaper";
   } catch {
@@ -3919,6 +3923,10 @@ async function sendPrompt(event) {
         enable_web_search: state.enableWebSearch,
         document_id: state.currentDocId,
         source_highlight_id: highlightId,
+        // Desktop mode runs the local Claude Code server-side and needs the model up front.
+        ...(state.desktopMode && state.selectedBackend === "local" && state.localModel
+          ? { model: state.localModel }
+          : {}),
       }),
     });
     const data = await res.json();
@@ -3931,7 +3939,7 @@ async function sendPrompt(event) {
     state.scrollConversationToLatest = true;
     await Promise.all([fetchTree(), fetchHighlights()]);
     focusDefault();
-    if (state.selectedBackend === "local") {
+    if (state.selectedBackend === "local" && !state.desktopMode) {
       // Browser-driven: the server returned the built prompt but ran no worker. Drive the local
       // Claude Code bridge in the background; it writes results back onto the node. The composer
       // frees up immediately and the 2.5s poll surfaces live progress.
@@ -5897,7 +5905,9 @@ async function checkAuthStatus() {
     const response = await fetch("/api/auth/status");
     const data = await response.json();
     authEnabled = data.auth_enabled;
-    
+    // Native macOS app: "local" is answered server-side (no bridge) — see app/desktop.py.
+    state.desktopMode = !!data.desktop;
+
     if (authEnabled) {
       await verifyAuthentication();
     }

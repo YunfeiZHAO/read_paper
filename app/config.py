@@ -52,6 +52,35 @@ RUN_DIR = DATA_DIR / "runs"
 # workspace-snapshot diffing never mistakes a note for AI-generated scratch output.
 NOTES_DIR = DATA_DIR / "notes"
 
+# ── Desktop mode (native macOS app) ──────────────────────────────────────
+# Set by the Swift shell (see docs/macos-app-plan.md). In desktop mode the server only serves
+# requests carrying the per-launch token cookie (see app/desktop.py), AUTH_USERS login is
+# bypassed, and the "local" backend runs the user's `claude` CLI server-side instead of via the
+# browser + localhost bridge.
+DESKTOP_MODE = os.environ.get("READPAPER_DESKTOP", "").strip().lower() in {"1", "true", "yes", "on"}
+DESKTOP_TOKEN = os.environ.get("READPAPER_DESKTOP_TOKEN", "").strip()
+if DESKTOP_MODE and len(DESKTOP_TOKEN) < 16:
+    raise RuntimeError(
+        "READPAPER_DESKTOP=1 requires READPAPER_DESKTOP_TOKEN (at least 16 characters): the "
+        "desktop server exposes shell-executing AI tools on localhost and must not run unauthenticated."
+    )
+
+# Virtualenv whose bin/ is put first on PATH for the AI's shell tools (Claude API bash tool and
+# local Claude Code), so `python` has PyMuPDF etc. Defaults to the repo's .venv.
+TOOLS_VENV_DIR = Path(os.environ.get("READPAPER_TOOLS_VENV") or (BASE_DIR / ".venv"))
+
+
+def tools_env() -> Dict[str, str]:
+    """Environment for AI-run shell commands: os.environ with TOOLS_VENV_DIR activated if present."""
+    env = os.environ.copy()
+    venv_bin = TOOLS_VENV_DIR / "bin"
+    if venv_bin.is_dir():
+        env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
+        env["VIRTUAL_ENV"] = str(TOOLS_VENV_DIR)
+        env.pop("PYTHONHOME", None)
+    return env
+
+
 # ── Codex backend ─────────────────────────────────────────────────────────
 CODEX_TIMEOUT_SECONDS = int(os.environ.get("CODEX_TIMEOUT_SECONDS", "1200"))
 CODEX_MODEL = os.environ.get("CODEX_MODEL", "gpt-5.5").strip() or "gpt-5.5"
@@ -130,7 +159,8 @@ if auth_users_env:
             email, password = user_pair.split(":", 1)
             AUTH_USERS[email.strip()] = password.strip()
 
-AUTH_ENABLED = bool(AUTH_USERS)
+# Desktop mode has its own per-launch token auth (app/desktop.py); user login is not used.
+AUTH_ENABLED = bool(AUTH_USERS) and not DESKTOP_MODE
 
 # Session secret for JWT token signing
 AUTH_SECRET_KEY = os.environ.get("AUTH_SECRET_KEY", "").strip()
