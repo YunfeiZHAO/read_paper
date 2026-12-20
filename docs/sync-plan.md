@@ -14,7 +14,7 @@ locally (macOS app today; the Docker deployment as an optional single-user devic
 |---|---|
 | Architecture | Serverless, client-only. No hub, no accounts DB, no multi-tenant server. |
 | Identity | The user's Google account (email + Drive `permissionId`). |
-| Storage unit | **One folder + SQLite per workspace**, locally and in Drive. |
+| Storage unit | One local SQLite; **the workspace is the sync unit** (one Drive folder per workspace). |
 | Sync transport | Google Drive, a **visible** `Read Paper/` folder. S3 deferred (no identities or sharing; personal-only). |
 | Sharing | Drive permissions: owner / writer → editor / reader → viewer. Grant by email, revoke by removing the permission, link sharing via Drive links. |
 | Private vs shared items | Each note/highlight author chooses `shared` or `private`, changeable anytime. Private items live in the author's own Drive, never in the shared folder. |
@@ -34,7 +34,7 @@ forwards to the model provider.
 
 ## Phases
 
-1. Per-workspace storage + local-only settings + attribution
+1. Local-only settings, attribution, visibility
 2. Sync plumbing (HLC, triggers, tombstones, content hashes), tested against a fake storage
 3. Google Drive storage: scope prototype → own-device sync → sharing
 4. macOS integration (Keychain, sync menu, Seatbelt sandbox)
@@ -42,33 +42,26 @@ forwards to the model provider.
 
 ---
 
-## Phase 1 — Per-workspace storage
+## Phase 1 — Local-only settings, attribution, visibility
 
-```
-DATA_DIR/
-├─ local.sqlite                  device_id, linked Google identity, home-page categories/order,
-│                                llm_credentials, private_items, sync cursors & state
-└─ workspaces/<ws_id>/
-    ├─ ws.sqlite                 documents, categories, highlights, nodes, notes index,
-    │                            files, node_workspace_files, study_sessions
-    ├─ uploads/ notes/           PDFs + attachments, note Markdown bodies
-    └─ scratch/                  the AI's working dir for this workspace only
-```
+**Revised during implementation:** the earlier draft split storage into one SQLite file per
+workspace. That split existed to isolate users on a shared server; the serverless design has one
+user per device, so it was dropped. One local `qa.sqlite` stays, and **the workspace is the sync
+unit**: every synced row resolves to exactly one workspace (directly, or via its document / node /
+highlight), and the engine routes it to that workspace's Drive folder. This keeps cross-workspace
+moves, the home-page aggregates and unfiled PDFs working unchanged.
 
-- `open_workspace(ws_id)` returns a connection bound to that workspace's paths. `db.py` stops
-  reading global `DB_PATH` / `WORK_DIR`; a `contextvars.ContextVar` set by a FastAPI dependency
-  carries the current workspace, so most of `db.py` changes mechanically.
-- `workspace_categories` (home-page grouping) moves to `local.sqlite` — a personal view.
-- `workspaces.api_*` columns move to `local.sqlite.llm_credentials(workspace_id NULL, base_url,
-  api_key, auth_type, model)`; `workspace_id NULL` = device default. API keys go in the Keychain
-  on macOS.
-- `resolve_llm_credentials(workspace)` → per-workspace override → device default → env default.
-  A future "platform service" credential source plugs in here.
-- **Attribution:** `created_by` (Google email; `NULL` before linking) on `nodes`, `highlights`,
-  `notes`, so shared workspaces show who asked/wrote what.
-- **Migration:** a one-shot step splits the current `qa.sqlite` into per-workspace DBs and moves
-  files/notes/scratch. The old DB is kept as `qa.sqlite.pre-split` until deleted. `transfer.py`'s
-  column whitelists are the starting point.
+- **Local-only tables** (never synced): `llm_credentials(workspace_id, base_url, api_key,
+  auth_type, model)` replaces the `workspaces.api_*` columns (migrated, then cleared);
+  `local_settings(key, value)` holds `device_id`, the linked Google identity and sync config.
+- `resolve_llm_credentials(workspace)` (today `get_workspace_llm_settings`) reads
+  `llm_credentials`; a future platform LLM service plugs in there.
+- **Personal view, not synced:** `workspace_categories` and `workspaces.category_id/position`
+  (home-page layout), `last_opened_at`.
+- **Attribution:** `created_by` (Google email, `NULL` before linking — backfilled on first link)
+  on `nodes`, `highlights`, `notes`.
+- **Visibility:** `visibility ∈ shared|private` on `highlights` and `notes`, set by the author.
+- **Unfiled PDFs** (no workspace) stay local; move them into a workspace to sync them.
 
 ## Phase 2 — Sync plumbing (storage-agnostic)
 
