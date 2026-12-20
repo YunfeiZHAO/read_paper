@@ -45,6 +45,8 @@ class SyncService:
         self.running = False
         self.last_sync_at: Optional[str] = None
         self.last_error: Optional[str] = None
+        # Bumped whenever a pass applied remote changes, so open pages know to refresh.
+        self.remote_generation = 0
 
     # ── account ──
     def account(self) -> Dict[str, Any]:
@@ -345,6 +347,8 @@ class SyncService:
             self._record(key, error=err, synced_at=None if err else stamp)
         self.last_sync_at = stamp
         self.last_error = "; ".join(report.errors.values()) or None
+        if any(report.pulled.values()) or revoked:
+            self.remote_generation += 1
         return {"pushed": report.pushed, "pulled": report.pulled, "revoked": sorted(set(revoked)),
                 "errors": report.errors}
 
@@ -372,6 +376,7 @@ class SyncService:
             "pending_changes": int(pending) if acct["connected"] else 0,
             "last_sync_at": self.last_sync_at,
             "last_error": self.last_error,
+            "remote_generation": self.remote_generation,
             "links": [{k: l.get(k) for k in ("workspace_id", "title", "role", "joined", "owner_email",
                                               "last_sync_at", "last_error", "shared_folder")} for l in self.links()],
         }

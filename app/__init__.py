@@ -132,6 +132,9 @@ def create_app() -> FastAPI:
             request.method in ("POST", "PUT", "PATCH", "DELETE")
             and request.url.path.startswith("/api/")
             and not request.url.path.startswith("/api/sync/")
+            # High-frequency endpoints (reading-time heartbeats, streamed run events) ride the
+            # regular periodic sync instead of triggering an upload every few seconds.
+            and not request.url.path.endswith(("/beat", "/bridge-events"))
             and response.status_code < 400
         ):
             service = get_service()

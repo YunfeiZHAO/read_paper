@@ -73,6 +73,10 @@
       pill.classList.add("busy");
       pill.textContent = "☁ Syncing…";
       pill.title = `${st.pending_changes} change(s) waiting`;
+    } else if (syncState.updatesWaiting) {
+      pill.classList.add("busy");
+      pill.textContent = "☁ Updates — press ↻";
+      pill.title = "Changes from another device arrived; press ↻ to show them";
     } else {
       pill.classList.add("ok");
       pill.textContent = "☁ Synced";
@@ -81,10 +85,20 @@
   }
 
   async function refreshStatus() {
+    const before = syncState.status && syncState.status.remote_generation;
     try {
       syncState.status = await api("GET", "/api/sync/status");
     } catch (_) {
       return syncState.status;
+    }
+    // Another device's changes just landed: reload the current view (same as the ↻ button).
+    // Lists refresh by themselves; the reader only gets a hint so an open note or a scroll
+    // position is never yanked away mid-read.
+    if (before != null && syncState.status.remote_generation > before) {
+      let view = "home";
+      try { view = parseRoute().view; } catch (_) {}
+      if (view === "reader") syncState.updatesWaiting = true;
+      else document.getElementById("refreshBtn")?.click();
     }
     renderPill();
     renderWorkspaceBadge();
@@ -264,6 +278,10 @@
     shareBtn.hidden = !!(link && link.role === "reader");
   }
   window.addEventListener("hashchange", () => setTimeout(renderWorkspaceBadge, 0));
+  document.getElementById("refreshBtn")?.addEventListener("click", () => {
+    syncState.updatesWaiting = false;
+    renderPill();
+  });
 
   async function openShare(wsId) {
     if (!wsId) return;
