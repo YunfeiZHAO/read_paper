@@ -168,7 +168,29 @@ class SyncService:
         return ensure_child_folder(client, self._private_root(client), workspace_id,
                                    {"rpKind": "private", "rpWorkspace": workspace_id})
 
+    def _discover_own_folders(self, client: DriveClient) -> None:
+        """Link workspace folders this account created from another device (same Google project),
+        so a new device gets every workspace without being told about each one."""
+        root = self._root(client)
+        found = client.find_by_props({"rpKind": "workspace"}, parent_id=root)
+        with db.DB_LOCK, db.db_connection() as conn:
+            known = {r[0] for r in conn.execute("SELECT workspace_id FROM sync_links")}
+            skipped = {r[0][len("nosync:"):] for r in conn.execute("SELECT key FROM sync_state WHERE key LIKE 'nosync:%'")}
+        for folder in found:
+            ws = (folder.get("appProperties") or {}).get("rpWorkspace")
+            if not ws or ws in known or ws in skipped:
+                continue
+            private = self._private_folder(client, ws)
+            with db.DB_LOCK, db.db_connection() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO sync_links (workspace_id, shared_folder, private_folder, folder_title, role, "
+                    "owner_email, joined, linked_at) VALUES (?, ?, ?, ?, 'owner', ?, 0, ?)",
+                    (ws, folder["id"], private, folder.get("name"), db.get_local_setting("google_email"), now_iso()),
+                )
+            known.add(ws)
+
     def _link_own_workspaces(self, client: DriveClient) -> None:
+        self._discover_own_folders(client)
         with db.DB_LOCK, db.db_connection() as conn:
             unlinked = conn.execute(
                 "SELECT w.id, w.title FROM workspaces w WHERE w.id NOT IN (SELECT workspace_id FROM sync_links) "
@@ -333,12 +355,16 @@ class SyncService:
             with db.DB_LOCK, db.db_connection() as conn:
                 conn.execute("DELETE FROM sync_links WHERE workspace_id = ?", (ws,))
 
-        # Workspaces deleted (locally or by a synced tombstone) no longer need a link.
+        # Workspaces deleted (locally or by a synced tombstone) no longer need a link; remember
+        # them so folder discovery doesn't re-link the (tombstoned) folder every pass.
         with db.DB_LOCK, db.db_connection() as conn:
-            conn.execute(
-                "DELETE FROM sync_links WHERE workspace_id NOT IN (SELECT id FROM workspaces) AND EXISTS ("
+            gone = [r[0] for r in conn.execute(
+                "SELECT workspace_id FROM sync_links WHERE workspace_id NOT IN (SELECT id FROM workspaces) AND EXISTS ("
                 "SELECT 1 FROM sync_meta m WHERE m.tbl = 'workspaces' AND m.row_id = sync_links.workspace_id AND m.deleted = 1)"
-            )
+            )]
+            for ws in gone:
+                conn.execute("DELETE FROM sync_links WHERE workspace_id = ?", (ws,))
+                set_state(conn, f"nosync:{ws}", "1")
         stamp = now_iso()
         for key in scopes:
             if "/" in key:

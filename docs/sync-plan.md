@@ -200,9 +200,9 @@ file created by the Mac app's client is visible to the server's client).
 4. Sharing between people: set `READPAPER_DRIVE_SHARING=1` on every device (full Drive scope;
    reconnect Drive after changing it).
 5. In the app: **☁ Sync → Connect Google Drive**. Every workspace gets a folder under
-   `Read Paper/` in your Drive. On another device, connect the same account and add the
-   workspace from **Shared with me** — or paste its folder link (your own folders don't appear
-   under "shared with me"; use the link, which **Share → Copy link** shows).
+   `Read Paper/` in your Drive. On another device, connect the same account: it finds your
+   workspace folders by itself. Workspaces other people share with you appear under
+   **Shared with me** (or paste the folder link).
 
 ## Implementation status
 

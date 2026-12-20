@@ -45,12 +45,9 @@ def test_connect_links_every_workspace_into_a_visible_folder(tmp_path, monkeypat
     a2 = Device(tmp_path / "a2", "a2")
     svc2 = _service(drive, monkeypatch)
     _connect(a2, svc2, "alice@x.com")
-    _tick(a2, svc2)  # no local workspaces yet, so nothing of its own to link
-    with a.use():
-        folder = svc.links()[0]["shared_folder"]
+    _tick(a2, svc2)  # discovers Alice's existing workspace folder by itself
     with a2.use():
-        svc2.join(folder)
-    _tick(a2, svc2)
+        assert [l["role"] for l in svc2.links()] == ["owner"]
     assert a2.one("SELECT title FROM documents")["title"] == "paper.pdf"
     f = a2.one("SELECT path FROM files WHERE id = ?", (ids["file"],))
     assert (a2.paths.work_dir / f["path"]).read_bytes() == PDF
@@ -157,3 +154,23 @@ def test_routes(client, monkeypatch):
     assert bad.status_code == 400 and "not connected" in bad.text
     assert client.post("/api/sync/now").status_code == 400
     assert client.post("/api/sync/shared/join", json={"link": ""}).status_code == 400
+
+
+def test_deleted_workspace_is_not_rediscovered(tmp_path, monkeypatch):
+    drive = FakeDrive()
+    a, a2 = Device(tmp_path / "a", "a"), Device(tmp_path / "a2", "a2")
+    ids = _seed(a)
+    svc, svc2 = _service(drive, monkeypatch), _service(drive, monkeypatch)
+    _connect(a, svc, "alice@x.com")
+    _tick(a, svc)
+    _connect(a2, svc2, "alice@x.com")
+    _tick(a2, svc2)
+    assert a2.one("SELECT 1 FROM workspaces WHERE id = ?", (ids["ws"],))
+    with a.use() as db:
+        db.delete_workspace(ids["ws"])
+    _tick(a, svc)
+    _tick(a2, svc2)
+    assert a2.one("SELECT 1 FROM workspaces") is None and a2.one("SELECT 1 FROM documents") is None
+    _tick(a2, svc2)
+    with a2.use():
+        assert svc2.links() == []
