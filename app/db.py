@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from .config import DATA_DIR, DB_PATH, NOTES_DIR, RUN_DIR, UPLOAD_DIR, WORK_DIR
+from .sync import capture as sync_capture
 from .utils import compose_node_title, now_iso, rows_to_dicts, safe_json_loads
 
 DB_LOCK = threading.RLock()
@@ -75,6 +76,8 @@ def connect_db() -> sqlite3.Connection:
     ensure_dirs()
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    # Change-capture triggers (app/sync/capture.py) call sync_hlc(); every connection needs it.
+    sync_capture.register_functions(conn)
     return conn
 
 
@@ -304,6 +307,9 @@ def init_db() -> None:
         file_columns = {row["name"] for row in conn.execute("PRAGMA table_info(files)").fetchall()}
         if "workspace_id" not in file_columns:
             conn.execute("ALTER TABLE files ADD COLUMN workspace_id TEXT")
+        # Content hash: the sync blob key (identical bytes upload once).
+        if "sha256" not in file_columns:
+            conn.execute("ALTER TABLE files ADD COLUMN sha256 TEXT")
         # Kanban categories: documents gain a nullable category_id and a float position
         # (gap-based ordering) on old databases.
         if "category_id" not in doc_columns:
@@ -356,6 +362,10 @@ def init_db() -> None:
 
         _migrate_node_notes_to_files(conn)
         _reconcile_notes(conn)
+
+        # Sync bookkeeping tables + change-capture triggers (after every ALTER above, since the
+        # triggers name synced columns).
+        sync_capture.install(conn)
 
 
 def _migrate_llm_settings_to_local_table(conn: sqlite3.Connection) -> None:
