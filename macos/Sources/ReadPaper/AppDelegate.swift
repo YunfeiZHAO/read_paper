@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     /// Files opened via Finder / Dock before the server was ready.
     private var pendingOpens: [URL] = []
+    private var lastActivationSync = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build(target: self)
@@ -29,6 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { window.makeKeyAndOrderFront(nil) }
         return true
+    }
+
+    /// Coming back to the app is when another device's changes are most likely waiting.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard server.port != nil, Date().timeIntervalSince(lastActivationSync) > 30 else { return }
+        lastActivationSync = Date()
+        webViewController.webView.evaluateJavaScript("window.readpaperSyncNow && window.readpaperSyncNow()")
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -130,6 +138,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func reinstallTools(_ sender: Any?) {
         toolsSetup.ensureInstalled(force: true)
+    }
+
+    @objc func syncNow(_ sender: Any?) {
+        guard server.port != nil else { return }
+        webViewController.webView.evaluateJavaScript("window.readpaperSyncNow && window.readpaperSyncNow()")
+    }
+
+    @objc func openSyncPanel(_ sender: Any?) {
+        guard server.port != nil else { return }
+        window.makeKeyAndOrderFront(nil)
+        webViewController.webView.evaluateJavaScript("window.readpaperOpenSync && window.readpaperOpenSync()")
     }
 
     @objc func showMainWindow(_ sender: Any?) {

@@ -26,6 +26,9 @@ enum MainMenu {
         let file = submenu("File", in: main)
         file.addItem(item("Open PDF…", #selector(AppDelegate.openPDF(_:)), "o", target))
         file.addItem(.separator())
+        file.addItem(item("Sync Now", #selector(AppDelegate.syncNow(_:)), "", target))
+        file.addItem(item("Google Drive Sync…", #selector(AppDelegate.openSyncPanel(_:)), "", target))
+        file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
         let edit = submenu("Edit", in: main)

@@ -39,7 +39,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/ReadPaper" "$APP/Contents/MacOS/ReadPaper"
 sed -e "s|__BUNDLE_ID__|$BUNDLE_ID|" -e "s|__VERSION__|$VERSION|" -e "s|__BUILD__|$BUILD_NUMBER|" \
-    -e "s|__DEV_REPO__|$DEV_REPO|" "$HERE/Support/Info.plist" > "$APP/Contents/Info.plist"
+    -e "s|__DEV_REPO__|$DEV_REPO|" \
+    -e "s|__GOOGLE_CLIENT_ID__|${GOOGLE_OAUTH_CLIENT_ID:-}|" -e "s|__GOOGLE_CLIENT_SECRET__|${GOOGLE_OAUTH_CLIENT_SECRET:-}|" \
+    "$HERE/Support/Info.plist" > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # Packages for the AI's tool venv, from pyproject's [tools] extra (single source of truth).

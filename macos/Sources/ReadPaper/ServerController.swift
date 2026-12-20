@@ -102,6 +102,17 @@ final class ServerController {
         env["QA_DATA_DIR"] = AppPaths.dataDirectory.path
         env["READPAPER_TOOLS_VENV"] = AppPaths.toolsVenv.path
         env["PYTHONUNBUFFERED"] = "1"
+        // Encrypts the Google token and API keys at rest; kept in the Keychain, not on disk.
+        if let key = Keychain.secretKey() { env["READPAPER_SECRET_KEY"] = key }
+        // Google Drive sync: the OAuth "Desktop app" client baked in at build time (build.sh),
+        // unless the environment / .env already provides one.
+        for (plistKey, envKey) in [("ReadPaperGoogleClientID", "GOOGLE_OAUTH_CLIENT_ID"),
+                                   ("ReadPaperGoogleClientSecret", "GOOGLE_OAUTH_CLIENT_SECRET")] {
+            if env[envKey] == nil,
+               let value = Bundle.main.object(forInfoDictionaryKey: plistKey) as? String, !value.isEmpty {
+                env[envKey] = value
+            }
+        }
         env.removeValue(forKey: "AUTH_USERS")  // desktop mode has its own auth
         process.environment = env
 

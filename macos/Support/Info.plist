@@ -24,6 +24,12 @@
     <string>public.app-category.education</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- Google OAuth "Desktop app" client for Drive sync, filled in by build.sh from
+         GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET (empty = sync not configured). -->
+    <key>ReadPaperGoogleClientID</key>
+    <string>__GOOGLE_CLIENT_ID__</string>
+    <key>ReadPaperGoogleClientSecret</key>
+    <string>__GOOGLE_CLIENT_SECRET__</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSSupportsAutomaticTermination</key>
