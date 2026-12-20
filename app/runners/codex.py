@@ -18,6 +18,7 @@ from ..config import (
     WORK_DIR,
     PooledCodexClient,
 )
+from .. import sandbox
 from ..db import get_files, get_highlight, get_node, update_node
 from ..events import (
     collect_tools_count,
@@ -103,12 +104,12 @@ async def _run_codex_for_node_async(node_id: str) -> None:
             ]
 
             proc = await asyncio.create_subprocess_exec(
-                *cmd,
+                *sandbox.wrap(cmd),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(BASE_DIR),
-                env=client.env,
+                env=sandbox.scrub_env(client.env),
                 # Codex --json can emit single events well over the 64KB default
                 # (e.g. an item with a huge aggregated_output). Raise the per-line
                 # limit so the StreamReader doesn't raise "Separator is found, but

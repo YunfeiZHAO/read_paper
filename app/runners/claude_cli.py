@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..config import CLAUDE_API_TIMEOUT_SECONDS, TOOLS_VENV_DIR, WORK_DIR, tools_env
+from .. import sandbox
 from ..db import get_document, get_file, get_node, update_node
 from ..events import collect_tools_count, collect_usage, extract_answer_from_events, trim_events_for_storage
 from ..prompts import build_prompt_for_node
@@ -108,12 +109,12 @@ async def _run_claude_cli_for_node_async(node_id: str) -> None:
 
     try:
         proc = await asyncio.create_subprocess_exec(
-            *cmd,
+            *sandbox.wrap(cmd),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(WORK_DIR),
-            env=tools_env(),
+            env=sandbox.scrub_env(tools_env()),
             limit=64 * 1024 * 1024,
         )
     except Exception as exc:  # noqa: BLE001
