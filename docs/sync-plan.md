@@ -1,6 +1,8 @@
 # Serverless sync & sharing via Google Drive — spec
 
-**Status:** spec agreed, nothing implemented yet (branch `cloud-sync`).
+**Status:** implemented on branch `cloud-sync` (phases 1–4, plus the Docker single-user device).
+Not built: the browser-only lite client and S3 storage (Phase 5, optional). See
+[Implementation status](#implementation-status) at the end and [Setup](#setup).
 
 Goal: every user keeps their workspaces — PDFs, metadata, highlights, Q&A trees, notes — in
 **their own Google Drive**, syncs them across their own devices, and shares workspaces with other
@@ -174,3 +176,69 @@ scope: `drive.file` for own-device sync only, or restricted `drive` for sharing.
 - Scope prototype result (Phase 3a).
 - Per-column merge and lazy PDF download — after v1 if needed.
 - Platform LLM service (credential source + metering) — later.
+
+
+---
+
+## Setup
+
+One Google Cloud project serves every device (the `drive.file` scope is per *project*, so a
+file created by the Mac app's client is visible to the server's client).
+
+1. In the Google Cloud console, create a project and enable the **Google Drive API**.
+2. **Google Auth Platform → Branding / Audience:** user type *External*; add the scopes
+   `openid`, `email`, `…/auth/drive.file` (and `…/auth/drive` if you enable sharing). Then
+   **Publish app → In production** — in *Testing*, refresh tokens expire after 7 days. Without
+   verification, up to 100 users can sign in and see an "unverified app" screen once.
+3. **Clients:**
+   - Mac app: a **Desktop app** client. Build with
+     `GOOGLE_OAUTH_CLIENT_ID=… GOOGLE_OAUTH_CLIENT_SECRET=… ./macos/build.sh` (baked into
+     Info.plist), or put them in the repo `.env` for the dev app.
+   - Server (Docker): a **Web application** client with the authorized redirect URI
+     `https://<your-host>/api/sync/google/callback`; set `GOOGLE_OAUTH_CLIENT_ID`,
+     `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI` and `READPAPER_SECRET_KEY` in `.env`.
+4. Sharing between people: set `READPAPER_DRIVE_SHARING=1` on every device (full Drive scope;
+   reconnect Drive after changing it).
+5. In the app: **☁ Sync → Connect Google Drive**. Every workspace gets a folder under
+   `Read Paper/` in your Drive. On another device, connect the same account and add the
+   workspace from **Shared with me** — or paste its folder link (your own folders don't appear
+   under "shared with me"; use the link, which **Share → Copy link** shows).
+
+## Implementation status
+
+| Spec item | Where | Notes |
+|---|---|---|
+| Local-only settings | `app/db.py` (`llm_credentials`, `local_settings`) | API keys encrypted (`app/secretbox.py`) |
+| Attribution, visibility | `app/db.py`, `app/notes.py` | `notes.body_hash` makes body edits visible to triggers |
+| Change capture | `app/sync/capture.py`, `app/sync/schema.py` | triggers fire only on real value changes |
+| Engine | `app/sync/engine.py` | upsert / delete / **evict** records (see module docstring) |
+| Drive + OAuth | `app/sync/google.py` | httpx; multipart + resumable uploads; retries |
+| Service + API | `app/sync/service.py`, `app/sync/routes.py` | 60 s period, ~5 s after edits |
+| UI | `static/sync.js` | sync pill/panel, Share dialog, private highlights |
+| Sandbox | `app/sandbox.py` | Seatbelt / bubblewrap, deny-list (below) |
+| macOS | `macos/Sources/ReadPaper/Keychain.swift`, menus | sync on activation |
+| Docker device | `Dockerfile` (bubblewrap), `.env.example` | single owner; see `docker-compose.yml` note on seccomp |
+
+Differences from the spec, decided while building:
+
+- **One local DB, workspace = sync unit** (Phase 1 above).
+- **Sandbox is a deny-list**, not an allow-list: the agent keeps read/write access to the
+  filesystem except the app's data (DB, notes, secret key, `.env`), credential stores
+  (`~/.ssh`, `~/.aws`, …) and persistence paths (shell rc files, LaunchAgents). The CLIs need
+  their own config/cache dirs, which an allow-list would break. In Docker, bubblewrap needs user
+  namespaces (`seccomp=unconfined`); otherwise `auto` mode runs unsandboxed with a warning.
+- **Home-page layout doesn't sync** (categories/order are per device).
+- **Owner deleting a workspace** pushes tombstones; the Drive folder is left in place (delete it
+  in Drive if you want the space back).
+- **Revocation** is detected when the joined folder is no longer readable; the local copy is
+  purged on the next pass.
+
+Known limits / not done:
+
+- Browser-only lite client and S3 storage (optional Phase 5).
+- Node-note visibility is API-only (`PUT /api/notes/node/<id>` with `visibility`); the UI toggle
+  exists for highlights (a highlight's note follows it).
+- Per-column merge; lazy PDF download (PDFs download during sync).
+- Not exercised against the real Google Drive API from CI: tests use an in-memory fake of the
+  REST endpoints (`tests/fake_drive.py`). Before relying on sharing, run the Phase 3a check with
+  two real accounts.

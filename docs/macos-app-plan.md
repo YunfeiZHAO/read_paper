@@ -1,8 +1,9 @@
 # Native macOS app — plan
 
 **Status:** phases 0–4 and the icon are done (branch `adapt-macos`). Still open: running a
-real Developer ID signing + notarization (needs the certificate on this Mac), Keychain storage
-for API keys, and Sparkle updates.
+real Developer ID signing + notarization (needs the certificate on this Mac) and Sparkle
+updates. Keychain: done on branch `cloud-sync` (the at-rest encryption key for API keys and the
+Google token).
 
 Goal: ship Read Paper as a signed, notarized `ReadPaper.app` (Swift/SwiftUI shell around the
 existing FastAPI server) that I and a few trusted people can run locally. The web/Docker
@@ -91,5 +92,6 @@ Protocol:
 
 ### Phase 5 — Polish
 - ✅ App icon (`macos/scripts/make_icon.swift` → `macos/Support/AppIcon.icns`).
-- Optional, not done: API key in Keychain, Sparkle updates.
+- Optional: Sparkle updates (not done). API keys and the Google token are encrypted at rest with a
+  key the app keeps in the Keychain (`Keychain.swift` → `READPAPER_SECRET_KEY`, see docs/sync-plan.md).
 - `desktop.py` / pywebview / `packaging/readpaper.spec` are kept: Linux and Windows builds still use them.

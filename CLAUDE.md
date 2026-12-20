@@ -75,5 +75,19 @@ Account/auth is handled entirely by an external package, `sub-pool-client` (`Poo
 - Uploads (via `/api/upload`) are content the user explicitly attaches to a question; stored under `instance/workspace/uploads/`, referenced by node via `attachments_json`.
 - The rest of `instance/workspace/` is a shared scratch dir Codex can read/write freely (via `-C <WORK_DIR>`); `workspace_snapshot()`/`record_workspace_changes()` diff this directory before/after each run to attribute new/changed files to the node that produced them, and `inferred_workspace_files_for_nodes()` retroactively attributes orphaned files by scanning prompt/answer text and creation-time windows when no explicit tracking exists.
 
+### Sync & sharing (Google Drive, serverless)
+Spec and setup: `docs/sync-plan.md`. `app/sync/`: SQLite triggers (`capture.py`) record changes of
+the tables/columns listed in `schema.py` into `sync_outbox`; `engine.py` pushes them as gzipped
+per-device batches into each workspace's Drive folder and pulls other devices' batches
+(last-writer-wins by HLC, delete wins, `evict` when a row changes workspace or turns private,
+conflicted-copy for notes, snapshots + compaction). `google.py` is OAuth + a thin Drive client +
+`DriveStorage`; `service.py` runs it in a background thread; `routes.py` is `/api/sync/*`. When
+you add a synced column, add it to `schema.py` (and to the table's DDL); local-only data needs no
+change. Tests drive two simulated devices (`tests/sync_helpers.py`) through an in-memory fake of
+the Drive REST API (`tests/fake_drive.py`).
+
+Device-local secrets (API keys, the Google refresh token) are encrypted with `app/secretbox.py`.
+AI tool processes run inside `app/sandbox.py` (Seatbelt / bubblewrap; `READPAPER_SANDBOX`).
+
 ### Frontend
-`static/app.js` (vanilla JS, no build step) drives a **three-pane layout — PDF │ tree │ chat** — each pane collapsible to a rail (`state.paneOpen`, persisted in `localStorage`) and the PDF/chat widths resizable. Navigation is hash-routed through three views: home (workspace cards) → workspace (PDF list) → reader (the three-pane view); see `parseRoute()`/`applyRoute()`. The middle pane renders the question tree as an SVG canvas (pan/zoom, `layout`/`nodeById`/`childrenByParent` maps in `state`); the right pane is conversation + notes. The left pane is a **PDF.js** viewer (vendored UMD build at `static/vendor/pdfjs/`): each page is a canvas + a selectable text layer + a highlight overlay. Selecting text pops a floating toolbar (highlight / ask); highlights are stored as normalized rects and redrawn by `drawHighlightsForPage()`. `templates/index.html` is the single-page shell (served at `/`, static mounted at `/static`); `styles.css` has the styling. All state lives in the top-level `state` object; new UI features are functions operating on that shared object plus direct DOM manipulation.
+`static/app.js` (vanilla JS, no build step) drives a **three-pane layout — PDF │ tree │ chat** — each pane collapsible to a rail (`state.paneOpen`, persisted in `localStorage`) and the PDF/chat widths resizable. Navigation is hash-routed through three views: home (workspace cards) → workspace (PDF list) → reader (the three-pane view); see `parseRoute()`/`applyRoute()`. The middle pane renders the question tree as an SVG canvas (pan/zoom, `layout`/`nodeById`/`childrenByParent` maps in `state`); the right pane is conversation + notes. The left pane is a **PDF.js** viewer (vendored UMD build at `static/vendor/pdfjs/`): each page is a canvas + a selectable text layer + a highlight overlay. Selecting text pops a floating toolbar (highlight / ask); highlights are stored as normalized rects and redrawn by `drawHighlightsForPage()`. Sync/sharing UI lives separately in `static/sync.js` (loaded after `app.js`, uses its globals). `templates/index.html` is the single-page shell (served at `/`, static mounted at `/static`); `styles.css` has the styling. All state lives in the top-level `state` object; new UI features are functions operating on that shared object plus direct DOM manipulation.
