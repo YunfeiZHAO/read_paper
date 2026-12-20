@@ -337,6 +337,23 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_workspaces_category_id ON workspaces(category_id)")
         _migrate_llm_settings_to_local_table(conn)
 
+        # Attribution + visibility (shared workspaces). created_by is the author's Google email
+        # (NULL until this device links an account; backfilled then). visibility is 'shared' or
+        # 'private' — private highlights/notes never leave the author's own storage.
+        for table, cols in (
+            ("nodes", ("created_by",)),
+            ("highlights", ("created_by", "visibility")),
+            ("notes", ("created_by", "visibility")),
+        ):
+            existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            for col in cols:
+                if col in existing:
+                    continue
+                if col == "visibility":
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN visibility TEXT NOT NULL DEFAULT 'shared'")
+                else:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+
         _migrate_node_notes_to_files(conn)
         _reconcile_notes(conn)
 
@@ -362,6 +379,21 @@ def _migrate_llm_settings_to_local_table(conn: sqlite3.Connection) -> None:
             "api_model = NULL WHERE id = ?",
             (row["id"],),
         )
+
+
+VISIBILITIES = ("shared", "private")
+
+
+def current_user_email() -> Optional[str]:
+    """The Google account linked on this device (the author of new rows), or None."""
+    return get_local_setting("google_email")
+
+
+def backfill_created_by(email: str) -> None:
+    """Attribute every not-yet-attributed node/highlight/note to ``email`` (first link)."""
+    with DB_LOCK, db_connection() as conn:
+        for table in ("nodes", "highlights", "notes"):
+            conn.execute(f"UPDATE {table} SET created_by = ? WHERE created_by IS NULL", (email,))
 
 
 def get_local_setting(key: str, default: Optional[str] = None) -> Optional[str]:
@@ -539,16 +571,17 @@ def create_node(
 
     node_id = uuid.uuid4().hex
     created_at = now_iso()
+    author = current_user_email()
     with DB_LOCK, db_connection() as conn:
         conn.execute(
             """
             INSERT INTO nodes (
                 id, parent_id, title, prompt, status, backend, enable_web_search,
                 attachments_json, workspace_refs_json, cwd,
-                document_id, source_highlight_id,
+                document_id, source_highlight_id, created_by,
                 created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 node_id,
@@ -562,6 +595,7 @@ def create_node(
                 str(WORK_DIR),
                 document_id,
                 source_highlight_id,
+                author,
                 created_at,
                 created_at,
             ),
@@ -1485,16 +1519,21 @@ def create_highlight(
     quote: str,
     color: str = "yellow",
     node_id: Optional[str] = None,
+    visibility: str = "shared",
 ) -> Dict[str, Any]:
     if not get_document(document_id):
         raise ValueError("Document does not exist")
+    if visibility not in VISIBILITIES:
+        raise ValueError("visibility must be 'shared' or 'private'")
     hl_id = uuid.uuid4().hex
     created_at = now_iso()
+    author = current_user_email()
     with DB_LOCK, db_connection() as conn:
         conn.execute(
             """
-            INSERT INTO highlights (id, document_id, page, rects_json, quote, color, node_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO highlights (id, document_id, page, rects_json, quote, color, node_id,
+                                    created_by, visibility, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 hl_id,
@@ -1504,6 +1543,8 @@ def create_highlight(
                 quote or "",
                 color or "yellow",
                 node_id,
+                author,
+                visibility,
                 created_at,
                 created_at,
             ),
@@ -1549,8 +1590,10 @@ def list_highlights(document_id: str) -> List[Dict[str, Any]]:
 
 
 def update_highlight(highlight_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
-    allowed = {"color", "quote", "node_id", "rects_json"}
+    allowed = {"color", "quote", "node_id", "rects_json", "visibility"}
     payload = {key: value for key, value in fields.items() if key in allowed}
+    if "visibility" in payload and payload["visibility"] not in VISIBILITIES:
+        raise ValueError("visibility must be 'shared' or 'private'")
     if not payload:
         return get_highlight(highlight_id)
     payload["updated_at"] = now_iso()

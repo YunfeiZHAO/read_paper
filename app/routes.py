@@ -984,6 +984,7 @@ async def api_create_highlight(document_id: str, request: Request) -> JSONRespon
             rects,
             str(payload.get("quote") or ""),
             str(payload.get("color") or "yellow"),
+            visibility=str(payload.get("visibility") or "shared"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -1001,7 +1002,17 @@ async def api_patch_highlight(highlight_id: str, request: Request) -> Dict[str, 
         fields["color"] = str(payload["color"] or "yellow")
     if "quote" in payload:
         fields["quote"] = str(payload["quote"] or "")
-    hl = update_highlight(highlight_id, **fields)
+    if "visibility" in payload:
+        fields["visibility"] = str(payload["visibility"] or "")
+    try:
+        hl = update_highlight(highlight_id, **fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if "visibility" in fields:
+        # A highlight's note follows the highlight: making a highlight private hides its note too.
+        note = notes.get_note("highlight", highlight_id)
+        if note and note.get("visibility") != fields["visibility"]:
+            notes.set_note("highlight", highlight_id, note["md"], visibility=fields["visibility"])
     return {"highlight": hl}
 
 
@@ -1161,7 +1172,11 @@ async def api_put_note(kind: str, target_id: str, request: Request) -> Dict[str,
     md = payload.get("md", "")
     if not isinstance(md, str):
         md = str(md)
-    return {"note": notes.set_note(kind, target_id, md)}
+    visibility = payload.get("visibility")
+    try:
+        return {"note": notes.set_note(kind, target_id, md, visibility=visibility or None)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.delete("/api/notes/{kind}/{target_id}", tags=["Notes"])
