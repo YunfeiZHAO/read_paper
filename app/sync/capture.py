@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS sync_meta (
     hlc TEXT NOT NULL,
     scope TEXT,                  -- '<workspace_id>' or '<workspace_id>/private', NULL = never pushed
     deleted INTEGER NOT NULL DEFAULT 0,
+    blob TEXT,                   -- content hash this row references (files, scratch files)
     PRIMARY KEY (tbl, row_id)
 );
 CREATE TABLE IF NOT EXISTS sync_state (
@@ -79,8 +80,10 @@ def install(conn: sqlite3.Connection) -> None:
     global _clock
     conn.executescript(DDL)
     dev = device_id(conn)
-    if _clock is None or _clock.device_id != dev:
+    if _clock is None:
         _clock = HybridClock(dev)
+    else:
+        _clock.device_id = dev  # keep the clock's high-water mark; only the tie-breaker changes
     row = conn.execute("SELECT MAX(hlc) FROM sync_meta").fetchone()
     _clock.observe(row[0] if row else None)
     row = conn.execute("SELECT MAX(hlc) FROM sync_outbox").fetchone()

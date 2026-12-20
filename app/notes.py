@@ -11,6 +11,7 @@ connection helpers, so ``db`` never has to import this module at load time.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 from typing import Any, Dict, Optional
@@ -20,6 +21,10 @@ from .db import VISIBILITIES, DB_LOCK, current_user_email, db_connection, note_f
 from .utils import now_iso
 
 VALID_KINDS = {"node", "highlight"}
+
+
+def body_hash(md: str) -> str:
+    return hashlib.sha256(md.encode("utf-8")).hexdigest()[:16]
 
 
 def _write_note_file(rel_path: str, md: str) -> None:
@@ -85,12 +90,11 @@ def set_note(
         if row:
             note_id, rel_path = row["id"], row["rel_path"]
             _write_note_file(rel_path, md)
-            if visibility is not None:
-                conn.execute(
-                    "UPDATE notes SET updated_at = ?, visibility = ? WHERE id = ?", (now, visibility, note_id)
-                )
-            else:
-                conn.execute("UPDATE notes SET updated_at = ? WHERE id = ?", (now, note_id))
+            # body_hash makes a body edit visible to the sync triggers (the text lives on disk).
+            conn.execute(
+                "UPDATE notes SET updated_at = ?, body_hash = ?, visibility = COALESCE(?, visibility) WHERE id = ?",
+                (now, body_hash(md), visibility, note_id),
+            )
         else:
             if visibility is None:
                 visibility = "shared"
@@ -104,9 +108,9 @@ def set_note(
             rel_path = f"{note_id}.md"
             _write_note_file(rel_path, md)  # file first; row second
             conn.execute(
-                "INSERT INTO notes (id, kind, target_id, rel_path, created_by, visibility, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (note_id, kind, target_id, rel_path, current_user_email(), visibility, now, now),
+                "INSERT INTO notes (id, kind, target_id, rel_path, created_by, visibility, body_hash, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (note_id, kind, target_id, rel_path, current_user_email(), visibility, body_hash(md), now, now),
             )
         saved = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
     return _public(saved, md)

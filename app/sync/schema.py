@@ -88,14 +88,14 @@ TABLES: List[TableSpec] = [
     ),
     TableSpec(
         "notes", ("id",),
-        ("id", "kind", "target_id", "created_by", "visibility", "created_at", "updated_at"),
+        ("id", "kind", "target_id", "created_by", "visibility", "body_hash", "created_at", "updated_at"),
         """SELECT COALESCE(
                (SELECT d.workspace_id FROM notes x JOIN nodes n ON x.kind = 'node' AND n.id = x.target_id
                   JOIN documents d ON d.id = n.document_id WHERE x.id = :id),
                (SELECT d.workspace_id FROM notes x JOIN highlights h ON x.kind = 'highlight' AND h.id = x.target_id
                   JOIN documents d ON d.id = h.document_id WHERE x.id = :id)
            ), (SELECT visibility FROM notes WHERE id = :id)""",
-        quiet=(),  # a body edit only bumps notes.updated_at
+        # A body edit changes body_hash (the Markdown itself lives in a file, sent as "body").
     ),
     TableSpec(
         "node_workspace_files", ("node_id", "rel_path"),

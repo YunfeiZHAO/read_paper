@@ -349,7 +349,7 @@ def init_db() -> None:
         for table, cols in (
             ("nodes", ("created_by",)),
             ("highlights", ("created_by", "visibility")),
-            ("notes", ("created_by", "visibility")),
+            ("notes", ("created_by", "visibility", "body_hash")),
         ):
             existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
             for col in cols:
