@@ -127,6 +127,15 @@ def export_workspace(workspace_id: str) -> Path:
         if not ws_row:
             raise ValueError("Workspace does not exist")
         workspace = dict(ws_row)
+        # LLM settings live in the local-only llm_credentials table; carry the non-secret
+        # ones in the archive and never the key.
+        cred = conn.execute(
+            "SELECT base_url, auth_type, model FROM llm_credentials WHERE workspace_id = ?",
+            (workspace_id,),
+        ).fetchone()
+        workspace["api_base_url"] = cred["base_url"] if cred else None
+        workspace["api_auth_type"] = cred["auth_type"] if cred else None
+        workspace["api_model"] = cred["model"] if cred else None
         workspace.pop("api_key", None)  # never export the secret key
 
         doc_rows = conn.execute(
@@ -432,7 +441,17 @@ def import_workspace(zip_path: Path) -> Dict[str, Any]:
             "updated_at": now_iso(),
             "last_opened_at": now_iso(),
             "api_key": None,  # never restore a secret key, even if present in the archive
+            "api_base_url": None,
+            "api_auth_type": None,
+            "api_model": None,
         }))
+        settings = {k: ws_src.get(k) for k in ("api_base_url", "api_auth_type", "api_model")}
+        if any(isinstance(v, str) and v.strip() for v in settings.values()):
+            conn.execute(
+                "INSERT INTO llm_credentials (workspace_id, base_url, auth_type, model, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (new_ws_id, settings["api_base_url"], settings["api_auth_type"], settings["api_model"], now_iso()),
+            )
 
         for f in files:
             old_id = f.get("id")

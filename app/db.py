@@ -250,6 +250,23 @@ def init_db() -> None:
                 FOREIGN KEY(workspace_id) REFERENCES workspaces(id)
             );
 
+            -- LOCAL-ONLY (never synced): per-workspace bring-your-own LLM settings. A row with
+            -- workspace_id '' holds the device default. NULL columns fall back to env defaults.
+            CREATE TABLE IF NOT EXISTS llm_credentials (
+                workspace_id TEXT PRIMARY KEY,
+                base_url TEXT,
+                api_key TEXT,
+                auth_type TEXT,
+                model TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            -- LOCAL-ONLY key/value settings for this device (device_id, linked identity, ...).
+            CREATE TABLE IF NOT EXISTS local_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            );
+
             CREATE INDEX IF NOT EXISTS idx_nodes_parent_id ON nodes(parent_id);
             CREATE INDEX IF NOT EXISTS idx_nodes_status ON nodes(status);
             CREATE INDEX IF NOT EXISTS idx_files_created_at ON files(created_at);
@@ -318,9 +335,51 @@ def init_db() -> None:
         if "position" not in ws_columns:
             conn.execute("ALTER TABLE workspaces ADD COLUMN position REAL NOT NULL DEFAULT 0")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_workspaces_category_id ON workspaces(category_id)")
+        _migrate_llm_settings_to_local_table(conn)
 
         _migrate_node_notes_to_files(conn)
         _reconcile_notes(conn)
+
+
+def _migrate_llm_settings_to_local_table(conn: sqlite3.Connection) -> None:
+    """One-time move of the legacy ``workspaces.api_*`` columns into ``llm_credentials``.
+
+    The columns stay in the schema (SQLite can't always drop them) but are cleared, so a
+    workspace row never carries a secret and the sync engine can copy it verbatim.
+    """
+    rows = conn.execute(
+        "SELECT id, api_base_url, api_key, api_auth_type, api_model FROM workspaces "
+        "WHERE COALESCE(api_base_url, api_key, api_auth_type, api_model) IS NOT NULL"
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            "INSERT OR IGNORE INTO llm_credentials (workspace_id, base_url, api_key, auth_type, model, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (row["id"], row["api_base_url"], row["api_key"], row["api_auth_type"], row["api_model"], now_iso()),
+        )
+        conn.execute(
+            "UPDATE workspaces SET api_base_url = NULL, api_key = NULL, api_auth_type = NULL, "
+            "api_model = NULL WHERE id = ?",
+            (row["id"],),
+        )
+
+
+def get_local_setting(key: str, default: Optional[str] = None) -> Optional[str]:
+    with DB_LOCK, db_connection() as conn:
+        row = conn.execute("SELECT value FROM local_settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row and row["value"] is not None else default
+
+
+def set_local_setting(key: str, value: Optional[str]) -> None:
+    with DB_LOCK, db_connection() as conn:
+        if value is None:
+            conn.execute("DELETE FROM local_settings WHERE key = ?", (key,))
+        else:
+            conn.execute(
+                "INSERT INTO local_settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
 
 
 def _migrate_node_notes_to_files(conn: sqlite3.Connection) -> None:
@@ -583,11 +642,25 @@ def path_to_node(node_id: Optional[str]) -> List[Dict[str, Any]]:
 
 # ── workspaces (a user project: a group of PDFs + a shared file drawer) ────
 
+# Workspaces are always selected with their local-only LLM settings joined in as cred_*.
+_WS_SELECT = (
+    "SELECT w.*, c.base_url AS cred_base_url, c.api_key AS cred_api_key, "
+    "c.auth_type AS cred_auth_type, c.model AS cred_model "
+    "FROM workspaces w LEFT JOIN llm_credentials c ON c.workspace_id = w.id"
+)
+
+
 def public_workspace(row: sqlite3.Row) -> Dict[str, Any]:
     ws = dict(row)
     ws["archived"] = bool(ws.get("archived"))
+    # LLM settings live in the local-only llm_credentials table; the legacy columns on the
+    # workspaces row are always NULL after migration and are replaced here.
+    ws["api_base_url"] = ws.pop("cred_base_url", None)
+    ws["api_auth_type"] = ws.pop("cred_auth_type", None)
+    ws["api_model"] = ws.pop("cred_model", None)
     # Never expose the stored API key/token to the frontend; report only whether one is set.
-    raw_key = ws.pop("api_key", None)
+    raw_key = ws.pop("cred_api_key", None)
+    ws.pop("api_key", None)
     ws["has_api_key"] = bool((raw_key or "").strip())
     return ws
 
@@ -616,7 +689,7 @@ def create_workspace(title: str, description: str = "") -> Dict[str, Any]:
 
 def get_workspace(workspace_id: str) -> Optional[Dict[str, Any]]:
     with DB_LOCK, db_connection() as conn:
-        row = conn.execute("SELECT * FROM workspaces WHERE id = ?", (workspace_id,)).fetchone()
+        row = conn.execute(f"{_WS_SELECT} WHERE w.id = ?", (workspace_id,)).fetchone()
     return public_workspace(row) if row else None
 
 
@@ -635,7 +708,7 @@ def get_workspace_llm_settings(workspace_id: Optional[str]) -> Dict[str, Any]:
         return empty
     with DB_LOCK, db_connection() as conn:
         row = conn.execute(
-            "SELECT api_base_url, api_key, api_auth_type, api_model FROM workspaces WHERE id = ?",
+            "SELECT base_url, api_key, auth_type, model FROM llm_credentials WHERE workspace_id = ?",
             (workspace_id,),
         ).fetchone()
     if not row:
@@ -646,10 +719,10 @@ def get_workspace_llm_settings(workspace_id: Optional[str]) -> Dict[str, Any]:
         return value or None
 
     return {
-        "base_url": _clean(row["api_base_url"]),
+        "base_url": _clean(row["base_url"]),
         "api_key": _clean(row["api_key"]),
-        "auth_type": _clean(row["api_auth_type"]),
-        "model": _clean(row["api_model"]),
+        "auth_type": _clean(row["auth_type"]),
+        "model": _clean(row["model"]),
     }
 
 
@@ -660,7 +733,8 @@ def list_workspaces(include_archived: bool = False) -> List[Dict[str, Any]]:
     with DB_LOCK, db_connection() as conn:
         rows = conn.execute(
             f"""
-            SELECT w.*,
+            SELECT w.*, c.base_url AS cred_base_url, c.api_key AS cred_api_key,
+                   c.auth_type AS cred_auth_type, c.model AS cred_model,
                    (SELECT COUNT(*) FROM documents d
                      WHERE d.workspace_id = w.id AND d.archived = 0) AS document_count,
                    (SELECT MIN(d.deadline) FROM documents d
@@ -669,6 +743,7 @@ def list_workspaces(include_archived: bool = False) -> List[Dict[str, Any]]:
                    (SELECT COALESCE(SUM(s.seconds), 0) FROM study_sessions s
                      WHERE s.workspace_id = w.id) AS seconds_total
             FROM workspaces w
+            LEFT JOIN llm_credentials c ON c.workspace_id = w.id
             {where}
             ORDER BY w.position ASC, COALESCE(w.last_opened_at, w.created_at) DESC
             """
@@ -712,23 +787,42 @@ def list_workspaces(include_archived: bool = False) -> List[Dict[str, Any]]:
 
 
 def update_workspace(workspace_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
-    allowed = {"title", "description", "archived"}
+    """Update a workspace's synced fields (title/description/archived) and/or its
+    local-only LLM settings (api_base_url/api_key/api_auth_type/api_model)."""
+    row_fields = {k: v for k, v in fields.items() if k in {"title", "description", "archived"}}
     # LLM-settings columns: for these, an empty/blank string means "clear → use the env default",
     # which we store as NULL. (The route omits api_key entirely when the user leaves it blank, so
     # a blank password field never wipes an existing key.)
-    settings_fields = {"api_base_url", "api_key", "api_auth_type", "api_model"}
-    allowed = allowed | settings_fields
-    payload = {key: value for key, value in fields.items() if key in allowed}
-    if not payload:
+    settings_map = {"api_base_url": "base_url", "api_key": "api_key", "api_auth_type": "auth_type", "api_model": "model"}
+    cred_fields: Dict[str, Any] = {}
+    for key, col in settings_map.items():
+        if key in fields:
+            value = fields[key]
+            if isinstance(value, str) and not value.strip():
+                value = None
+            cred_fields[col] = value
+    if not row_fields and not cred_fields:
         return get_workspace(workspace_id)
-    for key in settings_fields:
-        if key in payload and isinstance(payload[key], str) and not payload[key].strip():
-            payload[key] = None
-    payload["updated_at"] = now_iso()
-    assignments = ", ".join(f"{key} = ?" for key in payload.keys())
-    values = list(payload.values()) + [workspace_id]
+    now = now_iso()
     with DB_LOCK, db_connection() as conn:
-        conn.execute(f"UPDATE workspaces SET {assignments} WHERE id = ?", values)
+        if row_fields:
+            row_fields["updated_at"] = now
+            assignments = ", ".join(f"{key} = ?" for key in row_fields.keys())
+            conn.execute(
+                f"UPDATE workspaces SET {assignments} WHERE id = ?",
+                list(row_fields.values()) + [workspace_id],
+            )
+        if cred_fields:
+            conn.execute(
+                "INSERT OR IGNORE INTO llm_credentials (workspace_id, updated_at) VALUES (?, ?)",
+                (workspace_id, now),
+            )
+            cred_fields["updated_at"] = now
+            assignments = ", ".join(f"{key} = ?" for key in cred_fields.keys())
+            conn.execute(
+                f"UPDATE llm_credentials SET {assignments} WHERE workspace_id = ?",
+                list(cred_fields.values()) + [workspace_id],
+            )
     return get_workspace(workspace_id)
 
 
@@ -876,6 +970,7 @@ def delete_workspace(workspace_id: str) -> Dict[str, Any]:
         )
         conn.execute("DELETE FROM documents WHERE workspace_id = ?", (workspace_id,))
         conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+        conn.execute("DELETE FROM llm_credentials WHERE workspace_id = ?", (workspace_id,))
     for stored in file_paths:
         delete_file_from_disk(stored)
     for rel in note_paths:
