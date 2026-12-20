@@ -41,6 +41,20 @@ CREATE TABLE IF NOT EXISTS sync_state (
     value TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sync_outbox_row ON sync_outbox(tbl, row_id);
+-- LOCAL-ONLY: which workspaces sync where. role: owner | writer | reader. joined = 1 when the
+-- workspace was shared with us (purged locally if access is revoked).
+CREATE TABLE IF NOT EXISTS sync_links (
+    workspace_id TEXT PRIMARY KEY,
+    shared_folder TEXT NOT NULL,
+    private_folder TEXT,
+    folder_title TEXT,
+    role TEXT NOT NULL DEFAULT 'owner',
+    owner_email TEXT,
+    joined INTEGER NOT NULL DEFAULT 0,
+    linked_at TEXT NOT NULL,
+    last_sync_at TEXT,
+    last_error TEXT
+);
 """
 
 _GUARD = (
@@ -132,6 +146,13 @@ def enable_capture(conn: sqlite3.Connection) -> None:
             f"SELECT '{spec.name}', {spec.row_id_sql(spec.name)}, 'upsert', sync_hlc() FROM {spec.name}"
         )
     conn.execute("INSERT OR REPLACE INTO sync_state (key, value) VALUES ('capture', '1')")
+
+
+def disable_capture(conn: sqlite3.Connection) -> None:
+    """Stop capturing and drop unpushed changes (account disconnected). Per-scope batch
+    sequence numbers are kept so a later reconnect never reuses a batch name."""
+    conn.execute("DELETE FROM sync_state WHERE key = 'capture'")
+    conn.execute("DELETE FROM sync_outbox")
 
 
 def set_applying(conn: sqlite3.Connection, on: bool) -> None:

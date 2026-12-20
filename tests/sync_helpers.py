@@ -25,7 +25,7 @@ class Device:
 
     @contextlib.contextmanager
     def use(self):
-        saved = (db.DB_PATH, db.WORK_DIR, db.UPLOAD_DIR, db.NOTES_DIR, db.RUN_DIR, uploads.UPLOAD_DIR, config.WORK_DIR)
+        saved = (db.DB_PATH, db.WORK_DIR, db.UPLOAD_DIR, db.NOTES_DIR, db.RUN_DIR, uploads.UPLOAD_DIR, config.WORK_DIR, config.NOTES_DIR)
         db.DB_PATH = self.db_path
         db.WORK_DIR = self.paths.work_dir
         db.UPLOAD_DIR = self.paths.upload_dir
@@ -33,10 +33,11 @@ class Device:
         db.RUN_DIR = self.root / "runs"
         uploads.UPLOAD_DIR = self.paths.upload_dir
         config.WORK_DIR = self.paths.work_dir
+        config.NOTES_DIR = self.paths.notes_dir
         try:
             yield db
         finally:
-            (db.DB_PATH, db.WORK_DIR, db.UPLOAD_DIR, db.NOTES_DIR, db.RUN_DIR, uploads.UPLOAD_DIR, config.WORK_DIR) = saved
+            (db.DB_PATH, db.WORK_DIR, db.UPLOAD_DIR, db.NOTES_DIR, db.RUN_DIR, uploads.UPLOAD_DIR, config.WORK_DIR, config.NOTES_DIR) = saved
 
     def connect(self):
         conn = sqlite3.connect(self.db_path)

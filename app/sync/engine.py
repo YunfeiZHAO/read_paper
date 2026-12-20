@@ -683,6 +683,31 @@ class Syncer:
         if jobs:
             self._fetch_blobs(link, jobs)
 
+    def purge_workspace(self, workspace_id: str) -> int:
+        """Remove every local row (and file) of a workspace without recording tombstones —
+        used when a shared workspace's access is revoked. Returns rows removed."""
+        removed = 0
+        with self.lock, self._conn() as conn:
+            capture.set_applying(conn, True)
+            # Resolve every row's scope first (lookups join through documents/nodes), then delete.
+            doomed = []
+            for spec in TABLES:
+                for row in conn.execute(f"SELECT {spec.row_id_sql(spec.name)} FROM {spec.name}").fetchall():
+                    scope_row = conn.execute(spec.scope_sql, spec.split_row_id(row[0])).fetchone()
+                    if scope_row and scope_row[0] == workspace_id:
+                        doomed.append((spec, row[0]))
+            for spec, row_id in doomed:
+                self._remove_row(conn, spec, row_id)
+                removed += 1
+            conn.execute(
+                "DELETE FROM sync_meta WHERE scope = ? OR scope = ?", (workspace_id, f"{workspace_id}/private")
+            )
+            conn.execute("DELETE FROM llm_credentials WHERE workspace_id = ?", (workspace_id,))
+            for prefix in (f"cursor:{workspace_id}", f"bootstrapped:{workspace_id}", f"snapseq:{workspace_id}"):
+                conn.execute("DELETE FROM sync_state WHERE key LIKE ?", (prefix + "%",))
+            capture.set_applying(conn, False)
+        return removed
+
     # ── snapshots, compaction, device record ─────────────────────────────
     def maybe_snapshot(self, link: ScopeLink, force: bool = False) -> bool:
         with self._conn() as conn:

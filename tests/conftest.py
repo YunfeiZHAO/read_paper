@@ -18,6 +18,9 @@ _TMP_DATA_DIR = tempfile.mkdtemp(prefix="treeqa-tests-")
 os.environ["QA_DATA_DIR"] = _TMP_DATA_DIR
 # Tests default to web search off (matching production); individual tests monkeypatch as needed.
 os.environ.setdefault("ENABLE_WEB_SEARCH", "false")
+# Never start the background sync thread from tests; they drive SyncService.tick() directly.
+os.environ["READPAPER_SYNC_AUTOSTART"] = "0"
+os.environ["READPAPER_SECRET_KEY"] = "tests-only-secret"
 
 
 @pytest.fixture()

@@ -22,7 +22,9 @@ from . import config
 COOKIE_NAME = "readpaper_desktop"
 HEADER_NAME = "x-desktop-token"
 # Reachable without the token: the bootstrap itself, and a content-free readiness probe.
-_OPEN_PATHS = {"/desktop/bootstrap", "/api/health"}
+# Google's OAuth redirect lands in the system browser, which has no desktop cookie; that route
+# is protected by its single-use OAuth `state` instead.
+_OPEN_PATHS = {"/desktop/bootstrap", "/api/health", "/api/sync/google/callback"}
 
 router = APIRouter()
 
