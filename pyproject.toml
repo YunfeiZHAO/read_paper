@@ -11,6 +11,8 @@ dependencies = [
     "anthropic",
     "python-dotenv",
     "PyJWT",
+    "httpx>=0.27",
+    "cryptography>=42",
 ]
 
 # Needed only by the Codex backend; not required for Claude-only use.

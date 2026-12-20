@@ -757,6 +757,7 @@ def get_workspace_llm_settings(workspace_id: Optional[str]) -> Dict[str, Any]:
         ).fetchone()
     if not row:
         return empty
+    from .secretbox import decrypt
 
     def _clean(value: Any) -> Optional[str]:
         value = (value or "").strip()
@@ -764,7 +765,7 @@ def get_workspace_llm_settings(workspace_id: Optional[str]) -> Dict[str, Any]:
 
     return {
         "base_url": _clean(row["base_url"]),
-        "api_key": _clean(row["api_key"]),
+        "api_key": _clean(decrypt(row["api_key"])),
         "auth_type": _clean(row["auth_type"]),
         "model": _clean(row["model"]),
     }
@@ -844,6 +845,10 @@ def update_workspace(workspace_id: str, **fields: Any) -> Optional[Dict[str, Any
             value = fields[key]
             if isinstance(value, str) and not value.strip():
                 value = None
+            if col == "api_key" and value is not None:
+                from .secretbox import encrypt
+
+                value = encrypt(value)
             cred_fields[col] = value
     if not row_fields and not cred_fields:
         return get_workspace(workspace_id)

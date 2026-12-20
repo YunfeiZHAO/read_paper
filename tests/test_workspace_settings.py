@@ -65,7 +65,9 @@ def test_settings_live_in_local_table_not_workspace_row(fresh_db):
         row = conn.execute("SELECT api_key, api_model FROM workspaces WHERE id = ?", (ws["id"],)).fetchone()
         cred = conn.execute("SELECT api_key, model FROM llm_credentials WHERE workspace_id = ?", (ws["id"],)).fetchone()
     assert row["api_key"] is None and row["api_model"] is None
-    assert cred["api_key"] == "secret" and cred["model"] == "m"
+    assert cred["api_key"].startswith("enc:v1:") and "secret" not in cred["api_key"]  # encrypted at rest
+    assert cred["model"] == "m"
+    assert fresh_db.get_workspace_llm_settings(ws["id"])["api_key"] == "secret"
 
 
 def test_legacy_columns_migrate_on_init(fresh_db):
