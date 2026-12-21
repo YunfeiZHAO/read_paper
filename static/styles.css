@@ -4002,3 +4002,64 @@ button.gantt-label:hover { color: var(--accent); }
 .pomo-pop-phase[data-phase="long"] { color: var(--accent-2); }
 .pomo-pop-time { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pomo-pop-actions { display: flex; gap: 6px; }
+
+/* ── Google Drive sync & sharing (static/sync.js) ─────────────────────── */
+.sync-pill {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sync-pill:hover { border-color: var(--accent); color: var(--accent); }
+.sync-pill.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+.sync-pill.busy { color: var(--blue); }
+.sync-pill.err { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
+.sync-modal { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; }
+.sync-modal[hidden] { display: none; }
+.sync-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); }
+.sync-card {
+  position: relative;
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  padding: 18px 20px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sync-card p { margin: 0; line-height: 1.45; }
+.sync-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sync-title { font-weight: 600; font-size: 16px; }
+.sync-close { border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.sync-muted { color: var(--muted); font-size: 13px; }
+.sync-error { color: var(--red); font-size: 13px; }
+.sync-section { margin: 10px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-2); }
+.sync-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sync-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sync-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.sync-row-main { display: flex; flex-direction: column; min-width: 0; }
+.sync-row-main > * { overflow-wrap: anywhere; }
+.sync-join { display: flex; gap: 8px; }
+.sync-join .app-dialog-input { flex: 1; min-width: 0; }
+.sync-role { flex: 0 0 auto !important; width: auto; }
+.sync-check { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 6px 0; }
+.sync-linkbox { display: flex; flex-direction: column; gap: 6px; }
+.sync-role-badge {
+  display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px;
+  font-size: 12px; color: var(--muted); border: 1px solid var(--line); vertical-align: middle;
+}
+.sync-role-badge[hidden] { display: none; }
+@media (max-width: 560px) { .sync-join { flex-wrap: wrap; } }

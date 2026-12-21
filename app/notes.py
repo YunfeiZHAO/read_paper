@@ -11,15 +11,20 @@ connection helpers, so ``db`` never has to import this module at load time.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 from typing import Any, Dict, Optional
 
 from .config import NOTES_DIR
-from .db import DB_LOCK, db_connection, note_file_path, unlink_note_file
+from .db import VISIBILITIES, DB_LOCK, current_user_email, db_connection, note_file_path, unlink_note_file
 from .utils import now_iso
 
 VALID_KINDS = {"node", "highlight"}
+
+
+def body_hash(md: str) -> str:
+    return hashlib.sha256(md.encode("utf-8")).hexdigest()[:16]
 
 
 def _write_note_file(rel_path: str, md: str) -> None:
@@ -44,6 +49,8 @@ def _public(row: Any, md: str) -> Dict[str, Any]:
         "kind": row["kind"],
         "target_id": row["target_id"],
         "md": md,
+        "created_by": row["created_by"],
+        "visibility": row["visibility"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -60,40 +67,53 @@ def get_note(kind: str, target_id: str) -> Optional[Dict[str, Any]]:
     return _public(row, _read_note_file(row["rel_path"]))
 
 
-def set_note(kind: str, target_id: str, md: str) -> Optional[Dict[str, Any]]:
-    """Create or replace a target's note. Empty/whitespace ``md`` deletes the note instead."""
+def set_note(
+    kind: str, target_id: str, md: str, visibility: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
+    """Create or replace a target's note. Empty/whitespace ``md`` deletes the note instead.
+
+    ``visibility`` ('shared' | 'private') is applied when given; a new note defaults to the
+    visibility of its highlight (private highlight → private note), else 'shared'.
+    """
     md = md if isinstance(md, str) else str(md)
+    if visibility is not None and visibility not in VISIBILITIES:
+        raise ValueError("visibility must be 'shared' or 'private'")
     if not md.strip():
         delete_note(kind, target_id)
         return None
     now = now_iso()
     with DB_LOCK, db_connection() as conn:
         row = conn.execute(
-            "SELECT id, rel_path, created_at FROM notes WHERE kind = ? AND target_id = ?",
+            "SELECT id, rel_path FROM notes WHERE kind = ? AND target_id = ?",
             (kind, target_id),
         ).fetchone()
         if row:
-            note_id, rel_path, created_at = row["id"], row["rel_path"], row["created_at"]
+            note_id, rel_path = row["id"], row["rel_path"]
             _write_note_file(rel_path, md)
-            conn.execute("UPDATE notes SET updated_at = ? WHERE id = ?", (now, note_id))
+            # body_hash makes a body edit visible to the sync triggers (the text lives on disk).
+            conn.execute(
+                "UPDATE notes SET updated_at = ?, body_hash = ?, visibility = COALESCE(?, visibility) WHERE id = ?",
+                (now, body_hash(md), visibility, note_id),
+            )
         else:
+            if visibility is None:
+                visibility = "shared"
+                if kind == "highlight":
+                    hl = conn.execute(
+                        "SELECT visibility FROM highlights WHERE id = ?", (target_id,)
+                    ).fetchone()
+                    if hl and hl["visibility"] in VISIBILITIES:
+                        visibility = hl["visibility"]
             note_id = uuid.uuid4().hex
             rel_path = f"{note_id}.md"
-            created_at = now
             _write_note_file(rel_path, md)  # file first; row second
             conn.execute(
-                "INSERT INTO notes (id, kind, target_id, rel_path, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (note_id, kind, target_id, rel_path, created_at, now),
+                "INSERT INTO notes (id, kind, target_id, rel_path, created_by, visibility, body_hash, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (note_id, kind, target_id, rel_path, current_user_email(), visibility, body_hash(md), now, now),
             )
-    return {
-        "id": note_id,
-        "kind": kind,
-        "target_id": target_id,
-        "md": md,
-        "created_at": created_at,
-        "updated_at": now,
-    }
+        saved = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+    return _public(saved, md)
 
 
 def append_note(kind: str, target_id: str, text: str) -> Dict[str, Any]:

@@ -16,6 +16,12 @@ services:
       #   - ENABLE_WEB_SEARCH, PORT, HOST, etc.
       #
       # See .env.example for all available options
+    # AI tool commands run inside bubblewrap (app/sandbox.py). Docker's default seccomp profile
+    # blocks the user namespaces bubblewrap needs, so without this the sandbox is skipped (with a
+    # warning; set READPAPER_SANDBOX=require to refuse instead). Allowing it widens the
+    # container's syscall surface; weigh that against running tools unsandboxed.
+    # security_opt:
+    #   - seccomp=unconfined
     expose:
       - "8080"
     volumes:

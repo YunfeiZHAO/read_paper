@@ -81,6 +81,7 @@ def create_app() -> FastAPI:
         {"name": "Workspace Files", "description": "Browse and preview AI workspace files."},
         {"name": "Notes", "description": "Read and update notes."},
         {"name": "Import & Export", "description": "Import and export workspaces or question trees."},
+        {"name": "Sync", "description": "Google Drive sync and workspace sharing."},
         {"name": "Application", "description": "Web application shell and static entry points."},
     ]
     app = FastAPI(
@@ -112,9 +113,39 @@ def create_app() -> FastAPI:
         name="static",
     )
 
+    from . import desktop
     from .routes import router
 
+    desktop.install(app)
     app.include_router(router)
+
+    from .sync.routes import router as sync_router
+    from .sync.service import get_service
+
+    app.include_router(sync_router)
+
+    @app.middleware("http")
+    async def sync_after_changes(request, call_next):  # type: ignore[no-untyped-def]
+        # A mutating API call probably changed synced data: schedule a debounced push.
+        response = await call_next(request)
+        if (
+            request.method in ("POST", "PUT", "PATCH", "DELETE")
+            and request.url.path.startswith("/api/")
+            and not request.url.path.startswith("/api/sync/")
+            # High-frequency endpoints (reading-time heartbeats, streamed run events) ride the
+            # regular periodic sync instead of triggering an upload every few seconds.
+            and not request.url.path.endswith(("/beat", "/bridge-events"))
+            and response.status_code < 400
+        ):
+            service = get_service()
+            if service._thread is not None:
+                service.poke()
+        return response
+
+    if os.environ.get("READPAPER_SYNC_AUTOSTART", "1") != "0":
+        service = get_service()
+        if service.account()["connected"]:
+            service.start()
 
     def custom_openapi() -> dict[str, Any]:
         if app.openapi_schema is not None:

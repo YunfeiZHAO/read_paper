@@ -196,6 +196,31 @@ PK: `id`. Unique constraint: `(kind, target_id)` — one note per target (editin
 The Markdown body itself lives on disk at `NOTES_DIR/<rel_path>`; this table only tracks
 which node/highlight a note belongs to. Index: `idx_notes_target`.
 
+### Sync & sharing additions (see `docs/sync-plan.md`)
+
+New columns:
+- `nodes.created_by`, `highlights.created_by`, `notes.created_by` — author's Google email
+  (NULL until the device links an account; backfilled then).
+- `highlights.visibility`, `notes.visibility` — `'shared'` (default) or `'private'`; private rows
+  sync only to the author's private Drive area.
+- `notes.body_hash` — short hash of the Markdown body, so body edits are visible to triggers.
+- `files.sha256` — content hash; the sync blob key.
+- `workspaces.api_*` — **retired**: values moved to `llm_credentials` and cleared.
+
+Device-local tables (never synced):
+
+| table | purpose |
+|---|---|
+| `llm_credentials` | per-workspace LLM endpoint / key (encrypted) / auth type / model |
+| `local_settings` | key/value: `device_id`, `google_email`, `google_refresh_token` (encrypted), root folder ids |
+| `sync_outbox` | local changes waiting to be pushed (filled by triggers) |
+| `sync_meta` | per synced row: last HLC, scope it lives in, tombstone flag, blob hash |
+| `sync_state` | cursors per (scope, device), batch sequence numbers, capture/applying flags |
+| `sync_links` | workspace → Drive folder (shared + private), role, joined flag, last sync |
+
+Which columns sync is defined in `app/sync/schema.py`; anything not listed there stays local
+(`raw_events_json`, `codex_session_id`, `cwd`, `files.path`, home-page placement, `last_opened_at`).
+
 ## Notes on migrations
 
 `init_db()` is idempotent (`CREATE TABLE IF NOT EXISTS`) and additionally runs

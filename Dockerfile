@@ -9,7 +9,7 @@ COPY --from=codex /usr/local/bin/node /usr/local/bin/node
 COPY --from=codex /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai
 RUN ln -s /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
     && apt-get update \
-    && apt-get install --no-install-recommends -y bash ca-certificates curl git \
+    && apt-get install --no-install-recommends -y bash bubblewrap ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 app \
     && mkdir -p /app/instance \

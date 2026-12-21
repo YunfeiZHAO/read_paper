@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from typing import Any, Dict, List, Optional
 
 from ..config import (
@@ -12,10 +11,11 @@ from ..config import (
     CLAUDE_BASH_TIMEOUT_SECONDS,
     CLAUDE_MAX_TOOL_ITERATIONS,
     ENABLE_PAPER_SEARCH_FALLBACK,
-    BASE_DIR,
     WORK_DIR,
     anthropic,
+    tools_env,
 )
+from .. import sandbox
 from ..paper_search import format_results_for_model, paper_search
 from ..db import (
     get_document,
@@ -32,21 +32,17 @@ from ..workspace import record_workspace_changes, workspace_snapshot
 
 
 def _bash_env() -> dict:
-    venv_bin = BASE_DIR / ".venv" / "bin"
-    env = os.environ.copy()
-    if venv_bin.is_dir():
-        env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
-        env["VIRTUAL_ENV"] = str(BASE_DIR / ".venv")
-        env.pop("PYTHONHOME", None)
-    return env
+    # The bash tool never needs credentials: drop app secrets and anything credential-like.
+    return sandbox.scrub_env(tools_env(), all_credentials=True)
 
 
 async def _run_claude_bash_tool(command: str, restart: bool) -> str:
     if restart:
         return "(the bash tool has no persistent session; each call runs in a separate process; restart ignored)"
     try:
-        proc = await asyncio.create_subprocess_shell(
-            command,
+        argv = sandbox.wrap(["/bin/sh", "-c", command])
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
             cwd=str(WORK_DIR),
             env=_bash_env(),
             stdout=asyncio.subprocess.PIPE,
@@ -62,6 +58,8 @@ async def _run_claude_bash_tool(command: str, restart: bool) -> str:
             return f"[command timed out: not finished within {CLAUDE_BASH_TIMEOUT_SECONDS} seconds]"
         output = stdout.decode("utf-8", errors="replace")
         return output if output.strip() else "(command produced no output)"
+    except sandbox.SandboxUnavailable as exc:
+        return f"[command refused: {exc}]"
     except Exception as exc:  # noqa: BLE001
         return f"[command execution failed: {exc}]"
 

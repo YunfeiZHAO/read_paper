@@ -3,6 +3,7 @@ text excerpt for text-like files.
 """
 from __future__ import annotations
 
+import hashlib
 import mimetypes
 import re
 import uuid
@@ -92,8 +93,8 @@ def store_upload(
     with DB_LOCK, db_connection() as conn:
         conn.execute(
             """
-            INSERT INTO files (id, workspace_id, original_name, stored_name, path, mime, size, text_excerpt, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO files (id, workspace_id, original_name, stored_name, path, mime, size, text_excerpt, sha256, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 file_id,
@@ -104,6 +105,7 @@ def store_upload(
                 mime,
                 size,
                 text_excerpt,
+                hashlib.sha256(data).hexdigest(),
                 created_at,
             ),
         )

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Read Paper</string>
+    <key>CFBundleDisplayName</key>
+    <string>Read Paper</string>
+    <key>CFBundleExecutable</key>
+    <string>ReadPaper</string>
+    <key>CFBundleIdentifier</key>
+    <string>__BUNDLE_ID__</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__BUILD__</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.education</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- Google OAuth "Desktop app" client for Drive sync, filled in by build.sh from
+         GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET (empty = sync not configured). -->
+    <key>ReadPaperGoogleClientID</key>
+    <string>__GOOGLE_CLIENT_ID__</string>
+    <key>ReadPaperGoogleClientSecret</key>
+    <string>__GOOGLE_CLIENT_SECRET__</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSSupportsAutomaticTermination</key>
+    <false/>
+    <!-- The UI is served over plain http from 127.0.0.1. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <!-- "Open With ▸ Read Paper" and Dock-icon drops for PDFs (imported into Uploaded). -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>PDF Document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.adobe.pdf</string>
+            </array>
+        </dict>
+    </array>
+    <!-- Development builds only: run the server from this repo instead of the bundled binary. -->
+    <key>ReadPaperDevRepository</key>
+    <string>__DEV_REPO__</string>
+</dict>
+</plist>
