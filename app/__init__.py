@@ -112,8 +112,10 @@ def create_app() -> FastAPI:
         name="static",
     )
 
+    from . import desktop
     from .routes import router
 
+    desktop.install(app)
     app.include_router(router)
 
     def custom_openapi() -> dict[str, Any]:

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from typing import Any, Dict, List, Optional
 
 from ..config import (
@@ -12,9 +11,9 @@ from ..config import (
     CLAUDE_BASH_TIMEOUT_SECONDS,
     CLAUDE_MAX_TOOL_ITERATIONS,
     ENABLE_PAPER_SEARCH_FALLBACK,
-    BASE_DIR,
     WORK_DIR,
     anthropic,
+    tools_env,
 )
 from ..paper_search import format_results_for_model, paper_search
 from ..db import (
@@ -32,13 +31,7 @@ from ..workspace import record_workspace_changes, workspace_snapshot
 
 
 def _bash_env() -> dict:
-    venv_bin = BASE_DIR / ".venv" / "bin"
-    env = os.environ.copy()
-    if venv_bin.is_dir():
-        env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
-        env["VIRTUAL_ENV"] = str(BASE_DIR / ".venv")
-        env.pop("PYTHONHOME", None)
-    return env
+    return tools_env()
 
 
 async def _run_claude_bash_tool(command: str, restart: bool) -> str:
